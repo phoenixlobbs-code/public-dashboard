@@ -20,7 +20,7 @@ main{padding:10px 14px}.row{background:var(--card);border-radius:10px;padding:10
 <main id="main"></main>
 <script>
 const TABS=[["rank","Rank"],["cheap","Cheap"],["fair","Fair"],["expensive","Expensive"],["momentum","Momentum"],
-["news","News"],["order","Orders"],["corp_action","Corp actions"],["calendar","Results calendar"],["lost","Lost"],["import","Import"]];
+["news","News"],["order","Orders"],["corp_action","Corp actions"],["result","Results"],["lost","Lost"],["import","Import"]];
 let tab=localStorage.tab||"rank";
 const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 $("#nav").innerHTML=TABS.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join("");
@@ -28,7 +28,7 @@ $("#nav").onclick=e=>{if(e.target.dataset.k){tab=localStorage.tab=e.target.datas
 const stockRow=s=>{const m=s.move;const mv=m>0?`<span class=up>▲${m}</span>`:m<0?`<span class=dn>▼${-m}</span>`:"";
  return `<div class=row><div class=rk>${s.in_universe?s.rank:"–"}</div><div class=grow><div class=sym>${esc(s.symbol)} <span class="tag ${s.valuation}">${s.valuation}</span> ${mv}</div>
  <div class=sub>${esc(s.name)} · ${esc(s.sector)}</div>
- <div class=sub>Mom ${s.momentum??"–"} · Sent ${s.sentiment??"–"} · Result ${s.result_score??"–"}${s.dropped_at?" · dropped "+esc(s.dropped_at):""}</div></div>
+ <div class=sub>${s.extra.ai_grade?"AI "+esc(s.extra.ai_grade)+" · ":""}${s.extra.base_upside!=null?"Base "+s.extra.base_upside+"% · ":""}DMA ${s.extra.dma_above??"–"}/4 · PEAD ${s.result_score??"–"}${s.extra.fwd_pe?" · FwdPE "+s.extra.fwd_pe:""}${s.extra.order_book_cr?" · OB ₹"+s.extra.order_book_cr+"cr":""}${s.dropped_at?" · dropped "+esc(s.dropped_at):""}</div></div>
  <div class=r><div>₹${s.price??"–"}</div><div class=sub>FV ₹${s.fair_value??"–"}</div><div class=sub>Score ${s.score??"–"}</div></div></div>`};
 const evRow=e=>`<div class=row><div class=grow><div class=sym>${esc(e.symbol)} <span class="tag unknown">${esc(e.type.replace("_"," "))}</span></div>
  <div>${esc(e.title)}</div><div class=sub>${esc(e.detail)}</div></div><div class="sub r">${esc(e.date)}</div></div>`;
@@ -36,7 +36,7 @@ async function load(){
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k===tab));
  let url,fn;
  if(tab==="import"){$("#main").innerHTML=`<div class=row style="display:block"><div class=sub>Copy a table from financiallyfree.in (first row = headers), paste it here.</div>
- <p><select id=ik><option value=master>Master tracker (stocks)</option><option value=order>Orders</option><option value=corp_action>Corp actions</option><option value=result_date>Results calendar</option><option value=result>Results</option><option value=news>News</option></select></p>
+ <p><select id=ik><option value=master>Master Tracker</option><option value=pead>PEAD Candidates (results)</option><option value=buyback>Corporate Action – Buybacks</option><option value=demerger>Corporate Action – Demergers</option><option value=orders>Order Tracking – Orders</option><option value=orderbook>Order Tracking – Orderbook</option><option value=updates>Order Tracking – Updates</option></select></p>
  <p><input id=it type=password placeholder="Ingest token" value="${esc(localStorage.tok||"")}" style="width:100%;padding:8px"></p>
  <p><textarea id=ix rows=10 style="width:100%"></textarea></p><button id=ig>Import</button> <span id=im class=sub></span></div>`;
  $("#ig").onclick=async()=>{localStorage.tok=$("#it").value;const r=await fetch("/api/import",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+$("#it").value},body:JSON.stringify({kind:$("#ik").value,text:$("#ix").value})});$("#im").textContent=r.ok?"Imported: "+JSON.stringify(await r.json()):"Failed: "+(await r.text())};return}

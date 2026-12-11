@@ -41,6 +41,7 @@ def init() -> None:
           sentiment REAL,                     -- news sentiment -1..1
           result_score REAL,                  -- latest results quality 0..100
           rank INTEGER, prev_rank INTEGER, score REAL,
+          extra TEXT DEFAULT '{}',
           in_universe INTEGER DEFAULT 1,      -- 0 = dropped out ("lost")
           dropped_at TEXT, updated TEXT);
         CREATE TABLE IF NOT EXISTS events(
@@ -50,6 +51,9 @@ def init() -> None:
         CREATE TABLE IF NOT EXISTS subs(endpoint TEXT PRIMARY KEY, data TEXT);
         """)
 init()
+with db() as _c:
+    try: _c.execute("ALTER TABLE stocks ADD COLUMN extra TEXT DEFAULT '{}'")
+    except sqlite3.OperationalError: pass
 
 # ---------------------------------------------------------------- ranking
 def valuation(price, fair):
@@ -101,6 +105,8 @@ class Stock(BaseModel):
     momentum: float | None = None; sentiment: float | None = None
     result_score: float | None = None
     in_universe: bool = True
+    extra: dict[str, Any] = {}
+    update_only: bool = False   # don't add unknown symbols (e.g. PEAD list of ~2000 stocks)
 
 class Event(BaseModel):
     id: str | None = None
@@ -127,6 +133,8 @@ def ingest(body: Ingest, authorization: str | None = Header(None)):
     with db() as c:
         for s in body.stocks:
             old = c.execute("SELECT in_universe FROM stocks WHERE symbol=?", (s.symbol,)).fetchone()
+            if s.update_only and not old:
+                continue
             if old and old["in_universe"] and not s.in_universe:
                 dropped.append(s.symbol)
             c.execute("""INSERT INTO stocks(symbol,name,sector,price,fair_value,momentum,sentiment,
@@ -142,6 +150,10 @@ def ingest(body: Ingest, authorization: str | None = Header(None)):
                          updated=excluded.updated""",
                       (s.symbol, s.name, s.sector, s.price, s.fair_value, s.momentum, s.sentiment,
                        s.result_score, int(s.in_universe), None if s.in_universe else stamp, stamp))
+            if s.extra:
+                cur = json.loads(c.execute("SELECT extra FROM stocks WHERE symbol=?", (s.symbol,)).fetchone()["extra"] or "{}")
+                cur.update({k: v for k, v in s.extra.items() if v is not None})
+                c.execute("UPDATE stocks SET extra=? WHERE symbol=?", (json.dumps(cur), s.symbol))
         for e in body.events:
             if e.type not in EVENT_TYPES:
                 raise HTTPException(422, f"type must be one of {sorted(EVENT_TYPES)}")
@@ -181,7 +193,13 @@ class TextImport(BaseModel):
 def import_text(body: TextImport, authorization: str | None = Header(None)):
     """Parse pasted table text from a site page. Heuristic: first row = headers."""
     lines = [l for l in body.text.splitlines() if l.strip()]
-    if len(lines) < 2: raise HTTPException(422, "need a header row and at least one data row")
+    if body.kind not in ("master", "pead", "buyback", "demerger", "orders", "updates", "orderbook") and len(lines) < 2: raise HTTPException(422, "need a header row and at least one data row")
+    from parsers import PARSERS
+    if body.kind in PARSERS:
+        data = PARSERS[body.kind](body.text)
+        if not data["stocks"] and not data["events"]:
+            raise HTTPException(422, f"could not find any {body.kind} cards in the pasted text")
+        return ingest(Ingest(**data), authorization)
     head = [h.lower() for h in _cells(lines[0])]
     rows = [_cells(l) for l in lines[1:]]
     def col(keys):
@@ -210,6 +228,7 @@ def stocks(view: str = "rank"):
     with db() as c:
         rows = [dict(r) for r in c.execute("SELECT * FROM stocks").fetchall()]
     for r in rows:
+        r["extra"] = json.loads(r.get("extra") or "{}")
         r["ratio"], r["valuation"] = valuation(r["price"], r["fair_value"])
         r["move"] = (r["prev_rank"] - r["rank"]) if r["rank"] and r["prev_rank"] else 0
     live = [r for r in rows if r["in_universe"]]
