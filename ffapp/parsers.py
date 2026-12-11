@@ -87,7 +87,8 @@ def _corp(text, kind):
                 "detail": " · ".join(x for x in (f"announced {ann}" if ann else "", f"record {rec}" if rec and rec != "—" else "", f"last day to buy {last}" if last else "") if x),
                 "id": f"buyback:{sym}:{iso(ann)}"})
         else:
-            stage = next((l for l in blk if re.search(r"approved|listed|record|pending|effective|completed", l, re.I) and len(l) < 40), "")
+            stage = next((l for l in blk if re.search(r"approved|listed|record|pending|effective|completed", l, re.I) and len(l) < 40
+                          and not re.match(r"^(board approval|nclt approval|record date|listing date)$", l, re.I)), "")
             b, nc, rc, ls = (after(blk, k) for k in ("Board approval", "NCLT approval", "Record date", "Listing date"))
             events.append({"type": "corp_action", "symbol": sym, "date": iso(ls) or iso(rc) or iso(nc) or iso(b),
                 "title": f"{name}: demerger – {stage or 'update'}",
