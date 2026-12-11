@@ -159,6 +159,52 @@ def ingest(body: Ingest, authorization: str | None = Header(None)):
         push_all(f"Dropped from universe: {sym}", "Stock removed from the ranked list")
     return {"stocks": len(body.stocks), "new_events": len(new_events), "dropped": dropped, "pushed": pushed}
 
+# ---------------------------------------------------------------- paste import
+import re
+def _cells(line):
+    return [c.strip() for c in re.split(r"\t|\s{2,}|\|", line) if c.strip()]
+
+def _num(x):
+    try: return float(re.sub(r"[₹,%\s]", "", x))
+    except Exception: return None
+
+COLS = {  # header keyword -> stock field
+    "symbol": ("symbol", "stock", "company", "name", "scrip"), "price": ("cmp", "ltp", "price"),
+    "fair_value": ("fair", "intrinsic", "target"), "momentum": ("momentum", "mom"),
+    "sentiment": ("sentiment",), "result_score": ("result", "score", "quality")}
+
+class TextImport(BaseModel):
+    kind: str            # master | news | order | corp_action | result | result_date
+    text: str
+
+@app.post("/api/import")
+def import_text(body: TextImport, authorization: str | None = Header(None)):
+    """Parse pasted table text from a site page. Heuristic: first row = headers."""
+    lines = [l for l in body.text.splitlines() if l.strip()]
+    if len(lines) < 2: raise HTTPException(422, "need a header row and at least one data row")
+    head = [h.lower() for h in _cells(lines[0])]
+    rows = [_cells(l) for l in lines[1:]]
+    def col(keys):
+        for i, h in enumerate(head):
+            if any(k in h for k in keys): return i
+    out = Ingest()
+    if body.kind == "master":
+        idx = {f: col(k) for f, k in COLS.items()}
+        if idx["symbol"] is None: raise HTTPException(422, f"no symbol/stock column in headers {head}")
+        for r in rows:
+            g = lambda f: _num(r[idx[f]]) if idx[f] is not None and idx[f] < len(r) else None
+            out.stocks.append(Stock(symbol=r[idx["symbol"]].upper().split()[0], name=r[idx["symbol"]],
+                price=g("price"), fair_value=g("fair_value"), momentum=g("momentum"),
+                sentiment=g("sentiment"), result_score=g("result_score")))
+    else:
+        si = col(COLS["symbol"]) or 0
+        for r in rows:
+            d = next((c for c in r if re.search(r"\d{4}-\d{2}-\d{2}|\d{1,2}[-/ ][A-Za-z]{3}[-/ ]\d{2,4}|\d{1,2}/\d{1,2}/\d{2,4}", c)), "")
+            rest = [c for i, c in enumerate(r) if i != si and c != d]
+            out.events.append(Event(type=body.kind, symbol=r[si].upper().split()[0],
+                title=" · ".join(rest[:3]) or r[si], detail=" · ".join(rest[3:]), date=d))
+    return ingest(out, authorization)
+
 @app.get("/api/stocks")
 def stocks(view: str = "rank"):
     with db() as c:

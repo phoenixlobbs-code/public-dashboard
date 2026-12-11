@@ -20,7 +20,7 @@ main{padding:10px 14px}.row{background:var(--card);border-radius:10px;padding:10
 <main id="main"></main>
 <script>
 const TABS=[["rank","Rank"],["cheap","Cheap"],["fair","Fair"],["expensive","Expensive"],["momentum","Momentum"],
-["news","News"],["order","Orders"],["corp_action","Corp actions"],["calendar","Results calendar"],["lost","Lost"]];
+["news","News"],["order","Orders"],["corp_action","Corp actions"],["calendar","Results calendar"],["lost","Lost"],["import","Import"]];
 let tab=localStorage.tab||"rank";
 const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 $("#nav").innerHTML=TABS.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join("");
@@ -35,6 +35,11 @@ const evRow=e=>`<div class=row><div class=grow><div class=sym>${esc(e.symbol)} <
 async function load(){
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k===tab));
  let url,fn;
+ if(tab==="import"){$("#main").innerHTML=`<div class=row style="display:block"><div class=sub>Copy a table from financiallyfree.in (first row = headers), paste it here.</div>
+ <p><select id=ik><option value=master>Master tracker (stocks)</option><option value=order>Orders</option><option value=corp_action>Corp actions</option><option value=result_date>Results calendar</option><option value=result>Results</option><option value=news>News</option></select></p>
+ <p><input id=it type=password placeholder="Ingest token" value="${esc(localStorage.tok||"")}" style="width:100%;padding:8px"></p>
+ <p><textarea id=ix rows=10 style="width:100%"></textarea></p><button id=ig>Import</button> <span id=im class=sub></span></div>`;
+ $("#ig").onclick=async()=>{localStorage.tok=$("#it").value;const r=await fetch("/api/import",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+$("#it").value},body:JSON.stringify({kind:$("#ik").value,text:$("#ix").value})});$("#im").textContent=r.ok?"Imported: "+JSON.stringify(await r.json()):"Failed: "+(await r.text())};return}
  if(["rank","cheap","fair","expensive","momentum","lost"].includes(tab)){url="/api/stocks?view="+tab;fn=stockRow}
  else if(tab==="calendar"){url="/api/events?type=result_date&upcoming=true";fn=evRow}
  else{url="/api/events?type="+tab;fn=evRow}
