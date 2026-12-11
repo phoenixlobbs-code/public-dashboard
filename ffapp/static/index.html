@@ -16,8 +16,8 @@ main{padding:10px 14px}.row{background:var(--card);border-radius:10px;padding:10
 .cheap{background:#123b2b;color:var(--g)}.fair{background:#3b3412;color:var(--y)}.expensive{background:#3d1a1a;color:var(--r)}.unknown{background:#222;color:var(--mut)}
 .up{color:var(--g)}.dn{color:var(--r)}.empty{color:var(--mut);text-align:center;padding:40px 0}.r{text-align:right}
 </style></head><body>
-<header><h1>FF Tracker <span><button id="bell">🔔 Enable alerts</button></span></h1><nav id="nav"></nav></header>
-<main id="main"></main>
+<header><h1>FF Tracker <span><button id="fbtn">⚙ Filters</button> <button id="bell">🔔 Enable alerts</button></span></h1><nav id="nav"></nav></header>
+<div id="fp"></div><main id="main"></main>
 <script>
 const TABS=[["rank","Rank"],["cheap","Cheap"],["fair","Fair"],["expensive","Expensive"],["momentum","Momentum"],
 ["news","News"],["order","Orders"],["corp_action","Corp actions"],["result","Results"],["lost","Lost"],["import","Import"]];
@@ -32,6 +32,44 @@ const stockRow=s=>{const m=s.move;const mv=m>0?`<span class=up>▲${m}</span>`:m
  <div class=r><div>₹${s.price??"–"}</div><div class=sub>FV ₹${s.fair_value??"–"}</div><div class=sub>Score ${s.score??"–"}</div></div></div>`};
 const evRow=e=>`<div class=row><div class=grow><div class=sym>${esc(e.symbol)} <span class="tag unknown">${esc(e.type.replace("_"," "))}</span></div>
  <div>${esc(e.title)}</div><div class=sub>${esc(e.detail)}</div></div><div class="sub r">${esc(e.date)}</div></div>`;
+
+/* ---------- custom filters (client-side, saved on this phone) ---------- */
+const FIELDS={price:"Price",day_change:"Day change %",base_upside:"Base upside %",bull_upside:"Bull upside %",bear_upside:"Bear upside %",
+ dma_above:"DMAs above (0-4)",score:"Score",rank:"Rank",momentum:"Momentum",result_score:"PEAD score",fwd_pe:"Fwd PE",rs_rating:"RS rating",
+ sales_yoy:"Sales YoY %",np_yoy:"NP YoY %",roce:"ROCE %",debt_equity:"Debt/Equity",order_book_cr:"Order book ₹cr",book_to_rev:"Book÷Revenue",
+ orderbook_growth_1y:"Order book 1Y %",off_52w_high:"Off 52W high %",ai_grade:"AI grade (text)",valuation:"Valuation (text)",sector:"Sector (text)",symbol:"Symbol (text)"};
+const OPS=[">",">=","<","<=","=","≠","contains"];
+let filters=JSON.parse(localStorage.ffActive||"[]"),saved=JSON.parse(localStorage.ffSaved||"{}"),fopen=false;
+const val=(s,f)=>{if(f==="off_52w_high"){const h=s.extra.w52_high;return h&&s.price?+((1-s.price/h)*100).toFixed(1):null}
+ return s[f]!=null?s[f]:(s.extra&&s.extra[f]!=null?s.extra[f]:null)};
+const test=(s,{f,op,v})=>{const x=val(s,f);if(x==null)return false;
+ if(typeof x==="string"||isNaN(+v)){const a=String(x).toLowerCase(),b=String(v).toLowerCase();return op==="="?a===b:op==="≠"?a!==b:op==="contains"?a.includes(b):false}
+ const n=+x,m=+v;return op===">"?n>m:op===">="?n>=m:op==="<"?n<m:op==="<="?n<=m:op==="="?n===m:op==="≠"?n!==m:false};
+const applyFilters=d=>filters.length?d.filter(s=>filters.every(c=>c.v===""||test(s,c))):d;
+function persist(){localStorage.ffActive=JSON.stringify(filters);localStorage.ffSaved=JSON.stringify(saved)}
+function drawFilters(){
+ $("#fbtn").textContent="⚙ Filters"+(filters.length?" ("+filters.length+")":"");
+ if(!fopen){$("#fp").innerHTML="";return}
+ const opts=(o,sel)=>o.map(x=>`<option ${x===sel?"selected":""}>${x}</option>`).join("");
+ $("#fp").innerHTML=`<div class=row style="display:block;margin:8px 14px">
+ <div class=sub>Show only stocks matching ALL conditions (applies to Rank, Cheap/Fair/Expensive, Momentum, Lost).</div>
+ ${filters.map((c,i)=>`<p style="display:flex;gap:4px"><select data-i=${i} data-k=f>${Object.entries(FIELDS).map(([k,l])=>`<option value=${k} ${k===c.f?"selected":""}>${l}</option>`).join("")}</select>
+ <select data-i=${i} data-k=op>${opts(OPS,c.op)}</select><input data-i=${i} data-k=v value="${esc(c.v)}" size=6 style="width:70px">
+ <button data-del=${i}>✕</button></p>`).join("")}
+ <button id=fadd>+ Condition</button> <button id=fclr>Clear</button>
+ <p style="display:flex;gap:4px;flex-wrap:wrap"><input id=fname placeholder="Save as…" style="flex:1"><button id=fsave>Save</button></p>
+ <div>${Object.keys(saved).map(n=>`<button data-load="${esc(n)}">${esc(n)}</button> <button data-rm="${esc(n)}">🗑</button> `).join("")}</div></div>`}
+$("#fp").onchange=e=>{const i=e.target.dataset.i;if(i!=null){filters[i][e.target.dataset.k]=e.target.value;persist();drawFilters();load()}};
+$("#fp").oninput=e=>{if(e.target.dataset.k==="v"){filters[e.target.dataset.i].v=e.target.value;persist();clearTimeout(window._ft);window._ft=setTimeout(load,300)}};
+$("#fp").onclick=e=>{const t=e.target,d=t.dataset;
+ if(t.id==="fadd")filters.push({f:"base_upside",op:">",v:""});
+ else if(t.id==="fclr")filters=[];
+ else if(d.del!=null)filters.splice(+d.del,1);
+ else if(t.id==="fsave"){const n=$("#fname").value.trim();if(!n)return;saved[n]=JSON.parse(JSON.stringify(filters))}
+ else if(d.load)filters=JSON.parse(JSON.stringify(saved[d.load]));
+ else if(d.rm)delete saved[d.rm];
+ else return;persist();drawFilters();load()};
+$("#fbtn").onclick=()=>{fopen=!fopen;if(fopen&&!filters.length)filters.push({f:"base_upside",op:">",v:""});drawFilters()};
 async function load(){
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k===tab));
  let url,fn;
@@ -43,7 +81,7 @@ async function load(){
  if(["rank","cheap","fair","expensive","momentum","lost"].includes(tab)){url="/api/stocks?view="+tab;fn=stockRow}
  else if(tab==="calendar"){url="/api/events?type=result_date&upcoming=true";fn=evRow}
  else{url="/api/events?type="+tab;fn=evRow}
- try{const d=await (await fetch(url)).json();$("#main").innerHTML=d.length?d.map(fn).join(""):'<div class=empty>Nothing here yet.</div>'}
+ try{let d=await (await fetch(url)).json();if(fn===stockRow)d=applyFilters(d);$("#main").innerHTML=d.length?d.map(fn).join(""):'<div class=empty>Nothing here yet.</div>'}
  catch{$("#main").innerHTML='<div class=empty>Offline and nothing cached.</div>'}
 }
 const b64=s=>Uint8Array.from(atob((s+"=".repeat((4-s.length%4)%4)).replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
@@ -56,5 +94,5 @@ $("#bell").onclick=async()=>{
   await fetch("/api/push/subscribe",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(sub)});
   $("#bell").textContent="🔔 Alerts on"}catch(e){alert("Could not enable alerts: "+e.message)}};
 if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js");
-load();setInterval(load,60000);document.addEventListener("visibilitychange",()=>!document.hidden&&load());
+drawFilters();load();setInterval(load,60000);document.addEventListener("visibilitychange",()=>!document.hidden&&load());
 </script></body></html>
